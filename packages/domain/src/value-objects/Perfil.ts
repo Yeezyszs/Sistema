@@ -65,7 +65,7 @@ export const MODULOS_POR_PERFIL: Record<Perfil, Modulo[]> = {
   // e embalagens. Não vê produção, qualidade nem comercial.
   // A chegada da carga (`recebimentos`) é do comprador tanto quanto a
   // previsão: é onde ele confere se o que combinou entrou de fato.
-  compras: ['documentos_empresa', 'painel', 'documentos', 'almoxarifado', 'embalagens', 'suprimentos', 'recebimentos', 'fornecedores'],
+  compras: ['documentos_empresa', 'painel', 'ordens_servico', 'documentos', 'almoxarifado', 'embalagens', 'suprimentos', 'recebimentos', 'fornecedores'],
   // Almoxarifado atende a manutenção: quem entrega a peça e quem a consome
   // olham o mesmo estoque.
   almoxarifado: ['documentos_empresa', 'painel', 'almoxarifado', 'embalagens', 'manutencao', 'ordens_servico'],

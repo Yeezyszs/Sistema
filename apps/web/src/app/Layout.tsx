@@ -7,7 +7,7 @@ import {
   IconLotes, IconRecebimento, IconLogout, IconLeaf, IconShield, IconClipboard, IconDoc,
   IconFlask, IconBox, IconCheck, IconClock, IconTruck, IconArrowLeft,
   IconGrid, IconFactory, IconWrench, IconUser, IconLock,
-  IconSearch,
+  IconSearch, IconChevronRight,
 } from '../components/icons';
 
 interface SubItem {
@@ -108,6 +108,15 @@ export function Layout() {
   const email = session?.user.email ?? '';
   const location = useLocation();
   const [aberto, setAberto] = useState<string | null>(null);
+  // Barra expandida (ícone + nome) ou só ícones; a escolha fica guardada no
+  // navegador de cada um.
+  const [expandida, setExpandida] = useState(() => {
+    try { return localStorage.getItem('menu-expandido') === '1'; } catch { return false; }
+  });
+  const alternarBarra = () => setExpandida((v) => {
+    try { localStorage.setItem('menu-expandido', v ? '0' : '1'); } catch { /* sem armazenamento: só nesta aba */ }
+    return !v;
+  });
 
   // Fecha o flyout ao navegar, no Escape e no clique fora.
   useEffect(() => setAberto(null), [location.pathname]);
@@ -130,13 +139,23 @@ export function Layout() {
       {/* Camada que captura o clique fora do flyout */}
       {aberto && <div className="fixed inset-0 z-20" onClick={() => setAberto(null)} />}
 
-      {/* ── RAIL ── */}
+      {expandida ? (
+        <BarraExpandida
+          grupos={grupos} veePainel={veePainel} pathname={location.pathname}
+          email={email} perfis={perfis} onRecolher={alternarBarra} onSair={() => void signOut()}
+        />
+      ) : (
+      /* ── RAIL ── */
       <nav className="fixed inset-y-0 left-0 z-30 flex w-14 flex-col items-center gap-1 bg-rail py-3.5">
         <Link to={veePainel ? '/painel' : '/lotes'}
           className="mb-4 flex h-[34px] w-[34px] items-center justify-center rounded-lg bg-rail-hover text-emerald-300"
           title="Sumaré — MES">
           <IconLeaf width={19} height={19} />
         </Link>
+        <button type="button" onClick={alternarBarra} aria-label="Expandir menu" title="Expandir menu"
+          className="-mt-2 mb-2 flex h-6 w-10 items-center justify-center rounded-md text-rail-icon transition hover:bg-rail-hover hover:text-slate-100">
+          <IconChevronRight width={16} height={16} />
+        </button>
 
         {/* Painel (link direto) */}
         {veePainel && (
@@ -240,9 +259,10 @@ export function Layout() {
           )}
         </div>
       </nav>
+      )}
 
       {/* ── CONTEÚDO ── */}
-      <main className="ml-14 px-5 pb-14 pt-6 sm:px-8">
+      <main className={`${expandida ? 'ml-60' : 'ml-14'} px-5 pb-14 pt-6 transition-[margin] sm:px-8`}>
         <div className="mx-auto max-w-[1440px]">
           {mostrarVoltarPainel && (
             <Link
@@ -281,5 +301,82 @@ function RailLink({ to, label, ativo, children }: {
         {label}
       </span>
     </div>
+  );
+}
+
+// Barra aberta: nome de cada módulo à vista e grupos que abrem no lugar, sem
+// flyout. O grupo da tela atual já vem aberto.
+function BarraExpandida({ grupos, veePainel, pathname, email, perfis, onRecolher, onSair }: {
+  grupos: Grupo[]; veePainel: boolean; pathname: string; email: string; perfis: string[];
+  onRecolher: () => void; onSair: () => void;
+}) {
+  const grupoAtual = grupos.find((g) => g.itens.some((i) => pathname.startsWith(i.to)))?.key;
+  const [abertos, setAbertos] = useState<Set<string>>(() => new Set(grupoAtual ? [grupoAtual] : []));
+  const alternar = (k: string) => setAbertos((prev) => {
+    const n = new Set(prev);
+    if (n.has(k)) n.delete(k); else n.add(k);
+    return n;
+  });
+  const linha = 'flex w-full items-center gap-2.5 rounded-lg px-2.5 py-2 text-[13px] transition';
+
+  return (
+    <nav className="fixed inset-y-0 left-0 z-30 flex w-60 flex-col bg-rail px-2 py-3.5">
+      <div className="mb-3 flex items-center justify-between px-1">
+        <Link to={veePainel ? '/painel' : '/lotes'} className="flex items-center gap-2 text-sm font-semibold text-white">
+          <span className="flex h-[34px] w-[34px] items-center justify-center rounded-lg bg-rail-hover text-emerald-300">
+            <IconLeaf width={19} height={19} />
+          </span>
+          Sumaré — MES
+        </Link>
+        <button type="button" onClick={onRecolher} aria-label="Recolher menu" title="Recolher menu"
+          className="flex h-8 w-8 items-center justify-center rounded-md text-rail-icon transition hover:bg-rail-hover hover:text-slate-100">
+          <IconChevronRight width={16} height={16} className="rotate-180" />
+        </button>
+      </div>
+
+      <div className="flex-1 space-y-0.5 overflow-y-auto">
+        {veePainel && (
+          <Link to="/painel" className={`${linha} ${pathname === '/painel' ? 'bg-rail-active text-white' : 'text-rail-icon hover:bg-rail-hover hover:text-slate-100'}`}>
+            <IconGrid width={18} height={18} />Painel
+          </Link>
+        )}
+        {grupos.map((g) => {
+          const aberto = abertos.has(g.key);
+          const ativo = g.key === grupoAtual;
+          return (
+            <div key={g.key}>
+              <button type="button" onClick={() => alternar(g.key)} aria-expanded={aberto}
+                className={`${linha} ${ativo ? 'text-white' : 'text-rail-icon hover:bg-rail-hover hover:text-slate-100'}`}>
+                <span className="shrink-0">{g.icon}</span>
+                <span className="flex-1 text-left">{g.label}</span>
+                {g.restrito && <IconLock width={11} height={11} strokeWidth={2.4} className="text-slate-500" />}
+                <IconChevronRight width={14} height={14} className={`transition-transform ${aberto ? 'rotate-90' : ''}`} />
+              </button>
+              {aberto && (
+                <div className="mb-1 ml-[22px] border-l border-white/10 pl-2">
+                  {g.itens.map((i) => (
+                    <NavLink key={i.to} to={i.to}
+                      className={({ isActive }) => `block rounded-md px-2.5 py-1.5 text-[12.5px] transition ${
+                        isActive ? 'bg-rail-active font-semibold text-white' : 'text-slate-300 hover:bg-rail-hover hover:text-white'
+                      }`}>
+                      {i.label}
+                    </NavLink>
+                  ))}
+                </div>
+              )}
+            </div>
+          );
+        })}
+      </div>
+
+      <div className="mt-2 border-t border-white/10 px-1 pt-3">
+        <p className="truncate text-[12px] text-slate-200">{email}</p>
+        {perfis.length > 0 && <p className="truncate text-[11px] capitalize text-emerald-300">{perfis.join(' · ')}</p>}
+        <button type="button" onClick={onSair}
+          className={`${linha} mt-1 px-1.5 text-rail-icon hover:bg-rail-hover hover:text-slate-100`}>
+          <IconLogout width={16} height={16} />Sair
+        </button>
+      </div>
+    </nav>
   );
 }

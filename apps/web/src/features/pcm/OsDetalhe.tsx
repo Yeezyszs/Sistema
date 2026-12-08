@@ -13,6 +13,15 @@ import { Button, Field, Modal, TextArea } from '../../components/ui';
 import { IconDoc } from '../../components/icons';
 import { useToast } from '../../components/Toast';
 import { EscolherAnexos, GaleriaAnexos } from './AnexosOs';
+import { HistoricoAlteracoes } from '../../components/HistoricoAlteracoes';
+
+const ROTULOS_OS: Record<string, string> = {
+  data: 'Data', hora: 'Hora', req: 'Requisitante', setor: 'Setor', tipo: 'Tipo', natureza: 'Demanda',
+  descricao: 'Descrição', prioridade: 'Prioridade', data_prog: 'Programada para', data_concl: 'Concluída em',
+  realizado: 'Serviço realizado', exec: 'Executante', status: 'Status', parada_equip: 'Parada de equipamento',
+  parada_prod: 'Parada de produção', risco_seguranca_alimentos: 'Risco à segurança de alimentos',
+  liberado_em: 'Liberada em', liberacao_obs: 'Observação da liberação',
+};
 
 export function ModalVerOs({ os, onClose, onEditar, onConcluir, onExcluir, onMudou }: {
   os: OrdemPcm;
@@ -39,6 +48,8 @@ export function ModalVerOs({ os, onClose, onEditar, onConcluir, onExcluir, onMud
   const [anexos, setAnexos] = useState<File[]>([]);
   const [salvando, setSalvando] = useState<'liberar' | 'devolver' | null>(null);
   const [recarregarGaleria, setRecarregarGaleria] = useState(0);
+  const [verHistorico, setVerHistorico] = useState(false);
+  const leTrilha = perfis.some((p) => p === 'gestao' || p === 'qualidade' || p === 'administrador');
 
   async function decidir(acao: 'liberar' | 'devolver') {
     // Devolver sem dizer o porquê deixa a manutenção adivinhando o que refazer.
@@ -156,7 +167,19 @@ export function ModalVerOs({ os, onClose, onEditar, onConcluir, onExcluir, onMud
         </div>
       )}
 
+      {verHistorico && (
+        <div className="mt-5">
+          <p className="mb-2 text-[11px] font-semibold uppercase tracking-wide text-slate-400">Histórico de alterações</p>
+          <HistoricoAlteracoes esquema="manutencao" tabela="ordens" registroId={os.id} rotulos={ROTULOS_OS} />
+        </div>
+      )}
+
       <div className="mt-5 flex flex-wrap justify-end gap-2 border-t border-slate-100 pt-4">
+        {leTrilha && (
+          <Button type="button" variant="ghost" onClick={() => setVerHistorico((v) => !v)}>
+            {verHistorico ? 'Ocultar histórico' : 'Histórico'}
+          </Button>
+        )}
         {onExcluir && <Button type="button" variant="ghost" onClick={onExcluir}>Excluir</Button>}
         <Link to={`/pcm-os/${os.id}/imprimir`}
           className="inline-flex items-center gap-2 rounded-lg border border-slate-300 px-4 py-2 text-sm font-medium text-slate-700 hover:bg-slate-50">

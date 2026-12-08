@@ -2610,3 +2610,23 @@ export async function removerArquivoDocumentoEmpresa(doc: DocumentoEmpresa): Pro
   if (res.error) throw new Error(res.error.message);
   await supabase.storage.from('documentos-empresa').remove([doc.arquivo_path]);
 }
+
+// ── Trilha de alterações (core.auditoria) ──────────────────────
+export interface RegistroAuditoria {
+  id: number;
+  em: string;
+  acao: 'inclusao' | 'alteracao' | 'exclusao';
+  usuario_nome: string | null;
+  campos: string[] | null;
+  antes: Record<string, unknown> | null;
+  depois: Record<string, unknown> | null;
+}
+
+export async function listAuditoria(esquema: string, tabela: string, registroId: string): Promise<RegistroAuditoria[]> {
+  return unwrap<RegistroAuditoria[]>(
+    await core().from('auditoria')
+      .select('id, em, acao, usuario_nome, campos, antes, depois')
+      .eq('esquema', esquema).eq('tabela', tabela).eq('registro_id', registroId)
+      .order('em', { ascending: false }),
+  );
+}

@@ -2630,3 +2630,58 @@ export async function listAuditoria(esquema: string, tabela: string, registroId:
       .order('em', { ascending: false }),
   );
 }
+
+// ── Faturamento (Único) — CRM comercial ───────────────────────
+export interface FatNota {
+  controle: string; numero: number | null; data: string;
+  cliente_codigo: number; cliente_nome: string | null;
+  produto_codigo: number | null; produto_nome: string | null;
+  quantidade: number | null; unidade: string | null; preco_unitario: number | null;
+  valor_total: number; kg: number; com_nf: boolean;
+}
+export interface FatCliente { codigo: number; nome: string; cnpj: string | null; cidade: string | null; uf: string | null; segmento: string | null; paletizado: boolean | null }
+export interface FatDevolucao { controle: string; data: string; cliente_codigo: number; valor: number }
+
+export async function listFatNotas(desde: string): Promise<FatNota[]> {
+  const todas: FatNota[] = [];
+  for (let de = 0; ; de += 1000) {
+    const pagina = unwrap<FatNota[]>(
+      await producao().from('fat_notas')
+        .select('controle,numero,data,cliente_codigo,cliente_nome,produto_codigo,produto_nome,quantidade,unidade,preco_unitario,valor_total,kg,com_nf')
+        .gte('data', desde).order('data').order('controle').range(de, de + 999),
+    );
+    todas.push(...pagina.map((n) => ({ ...n, valor_total: Number(n.valor_total), kg: Number(n.kg), quantidade: n.quantidade == null ? null : Number(n.quantidade), preco_unitario: n.preco_unitario == null ? null : Number(n.preco_unitario) })));
+    if (pagina.length < 1000) return todas;
+  }
+}
+export async function listFatClientes(): Promise<FatCliente[]> {
+  return unwrap<FatCliente[]>(await producao().from('fat_clientes').select('codigo,nome,cnpj,cidade,uf,segmento,paletizado').order('nome'));
+}
+export async function listFatProdutos(): Promise<{ codigo: number; nome: string }[]> {
+  return unwrap(await producao().from('fat_produtos').select('codigo,nome'));
+}
+export async function listFatDevolucoes(desde: string): Promise<FatDevolucao[]> {
+  const r = unwrap<FatDevolucao[]>(await producao().from('fat_devolucoes').select('controle,data,cliente_codigo,valor').gte('data', desde).order('data'));
+  return r.map((d) => ({ ...d, valor: Number(d.valor) }));
+}
+export async function ultimaNotaImportada(): Promise<string | null> {
+  const r = unwrap<{ data: string }[]>(await producao().from('fat_notas').select('data').order('data', { ascending: false }).limit(1));
+  return r[0]?.data ?? null;
+}
+/** Grava as notas do relatório do Único. Nota já importada (mesmo nº de controle) é atualizada. */
+export async function importarFatNotas(
+  notas: Omit<FatNota, 'com_nf'>[], aoAvancar?: (feitas: number) => void,
+): Promise<void> {
+  const clientes = new Map<number, string>(); const produtos = new Map<number, string>();
+  for (const n of notas) {
+    if (!clientes.has(n.cliente_codigo)) clientes.set(n.cliente_codigo, n.cliente_nome ?? String(n.cliente_codigo));
+    if (n.produto_codigo != null && !produtos.has(n.produto_codigo)) produtos.set(n.produto_codigo, n.produto_nome ?? String(n.produto_codigo));
+  }
+  // Cliente/produto novo entra com o nome curto do relatório; os já cadastrados não mudam.
+  unwrap(await producao().from('fat_clientes').upsert([...clientes].map(([codigo, nome]) => ({ codigo, nome })), { onConflict: 'org_id,codigo', ignoreDuplicates: true }));
+  unwrap(await producao().from('fat_produtos').upsert([...produtos].map(([codigo, nome]) => ({ codigo, nome })), { onConflict: 'org_id,codigo', ignoreDuplicates: true }));
+  for (let i = 0; i < notas.length; i += 500) {
+    unwrap(await producao().from('fat_notas').upsert(notas.slice(i, i + 500), { onConflict: 'org_id,controle' }));
+    aoAvancar?.(Math.min(i + 500, notas.length));
+  }
+}

@@ -1,3 +1,6 @@
 @tailwind base;
 @tailwind components;
 @tailwind utilities;
+
+/* Rolagem lateral por arraste (ArrastarRolagem): sem barra visível. */
+.arrastar-rolagem::-webkit-scrollbar { display: none; }

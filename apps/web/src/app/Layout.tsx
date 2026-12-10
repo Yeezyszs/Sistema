@@ -45,11 +45,14 @@ const ITENS_SUPRIMENTOS: SubItem[] = [
 ];
 
 const ITENS_COMERCIAL: SubItem[] = [
+  { to: '/resumo-faturamento', icon: <IconGrid width={16} height={16} />, label: 'Resumo de faturamento', modulo: 'comercial' },
+  { to: '/relacao-faturamento', icon: <IconDoc width={16} height={16} />, label: 'Relação de faturamento', modulo: 'comercial' },
   { to: '/carteira', icon: <IconDoc width={16} height={16} />, label: 'Carteira de pedidos', modulo: 'comercial' },
   { to: '/pedidos', icon: <IconDoc width={16} height={16} />, label: 'Pedidos', modulo: 'pedidos' },
   { to: '/devolucoes', icon: <IconDoc width={16} height={16} />, label: 'Devoluções', modulo: 'comercial' },
   { to: '/analise-vendas', icon: <IconGrid width={16} height={16} />, label: 'Análise de vendas', modulo: 'comercial' },
   { to: '/clientes', icon: <IconUser width={16} height={16} />, label: 'Clientes', modulo: 'comercial' },
+  { to: '/importar-unico', icon: <IconDoc width={16} height={16} />, label: 'Importar do Único', modulo: 'comercial' },
 ];
 
 // Gestão de Documentos — homologação documental do fornecedor. Nada a ver com

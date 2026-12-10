@@ -22,6 +22,9 @@ const PainelPage = lazy(() => import('../features/painel/PainelPage').then((m) =
 const ClientesPage = lazy(() => import('../features/comercial/ClientesPage').then((m) => ({ default: m.ClientesPage })));
 const CarteiraPage = lazy(() => import('../features/comercial/CarteiraPage').then((m) => ({ default: m.CarteiraPage })));
 const AnaliseVendasPage = lazy(() => import('../features/comercial/AnaliseVendasPage').then((m) => ({ default: m.AnaliseVendasPage })));
+const ResumoFaturamentoPage = lazy(() => import('../features/comercial/faturamento/ResumoFaturamentoPage').then((m) => ({ default: m.ResumoFaturamentoPage })));
+const RelacaoFaturamentoPage = lazy(() => import('../features/comercial/faturamento/RelacaoFaturamentoPage').then((m) => ({ default: m.RelacaoFaturamentoPage })));
+const ImportarUnicoPage = lazy(() => import('../features/comercial/faturamento/ImportarUnicoPage').then((m) => ({ default: m.ImportarUnicoPage })));
 const DevolucoesPage = lazy(() => import('../features/comercial/DevolucoesPage').then((m) => ({ default: m.DevolucoesPage })));
 const LiberacaoOsPage = lazy(() => import('../features/qualidade/LiberacaoOsPage').then((m) => ({ default: m.LiberacaoOsPage })));
 const RastrearLotePage = lazy(() => import('../features/rastreio/RastrearLotePage').then((m) => ({ default: m.RastrearLotePage })));
@@ -194,6 +197,9 @@ export default function App() {
             <Route path="/clientes" element={<ModuloGuard modulo="comercial"><ClientesPage /></ModuloGuard>} />
             <Route path="/carteira" element={<ModuloGuard modulo="comercial"><CarteiraPage /></ModuloGuard>} />
             <Route path="/analise-vendas" element={<ModuloGuard modulo="comercial"><AnaliseVendasPage /></ModuloGuard>} />
+            <Route path="/resumo-faturamento" element={<ModuloGuard modulo="comercial"><ResumoFaturamentoPage /></ModuloGuard>} />
+            <Route path="/relacao-faturamento" element={<ModuloGuard modulo="comercial"><RelacaoFaturamentoPage /></ModuloGuard>} />
+            <Route path="/importar-unico" element={<ModuloGuard modulo="comercial"><ImportarUnicoPage /></ModuloGuard>} />
             <Route path="/devolucoes" element={<ModuloGuard modulo="comercial"><DevolucoesPage /></ModuloGuard>} />
             <Route path="/semana" element={<ModuloGuard modulo="suprimentos"><SemanaPage /></ModuloGuard>} />
             <Route path="/produtores" element={<ModuloGuard modulo="suprimentos"><ProdutoresPage /></ModuloGuard>} />

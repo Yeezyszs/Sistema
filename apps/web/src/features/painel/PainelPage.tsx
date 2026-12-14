@@ -72,7 +72,7 @@ const SUBTITULO: Record<Visao, string> = {
   almoxarifado: 'O que vai faltar e o que saiu da minha mão',
   compras: 'O que precisa comprar e de quem pode comprar',
   suprimentos: 'O combinado, o que chegou e a que preço',
-  comercial: 'O que foi vendido, o que ainda não saiu e o que dá para prometer',
+  comercial: 'Faturamento, clientes e recompra — a partir do Único',
   manutencao: 'O que está parado, o que atrasou e o que fazer hoje',
 };
 

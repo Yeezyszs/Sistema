@@ -1,386 +1,168 @@
-// Painel do comercial: o que foi vendido e ainda não saiu, o que saiu, e o que
-// existe pronto para vender.
-//
-// Enquanto o faturamento não entra no sistema — ele nasce no UNICO e chega
-// junto com o BI —, este painel se apoia no que a fábrica já registra: pedido,
-// carregamento e lote liberado. É menos do que um painel de vendas completo, e
-// a tela diz isso em vez de fingir que o número não existe.
+// Painel de Vendas: alimentado pelo faturamento do Único (Comercial →
+// Importar do Único) — o mesmo dado do Resumo e da Relação de faturamento.
+import { useState } from 'react';
 import { Link } from 'react-router-dom';
-import {
-  listPedidos, listCarregamentos, listLotes, listClientes, listProdutos, listDevolucoes, mapBy,
-} from '../../lib/db';
+import { clientes8020 } from '@sistema/domain';
 import { useAsync } from '../../lib/useAsync';
-import { formatarData, formatarQuantidade, formatarReais, hojeLocalISO } from '../../lib/format';
-import {
-  SITUACAO_PEDIDO_LABEL, MOTIVO_DEVOLUCAO_LABEL, MOTIVO_DEVOLUCAO_TOM, resumoVendas,
-} from '@sistema/domain';
-import type { Pedido, SituacaoPedido } from '@sistema/domain';
-import {
-  Card, CardTitle, Spinner, ErroCarregamento, EmptyState, LINHA_CABECALHO,
-} from '../../components/ui';
+import { Card, CardTitle, Spinner, ErroCarregamento, EmptyState, Select } from '../../components/ui';
 import { Kpi } from './comum';
+import { carregarFaturamento, MESES, reais, numero, dataBR, type DadosFaturamento } from '../comercial/faturamento/comum';
 
-const TOM_SITUACAO: Record<SituacaoPedido, string> = {
-  pendente: 'bg-slate-100 text-slate-600',
-  parcial: 'bg-amber-100 text-amber-800',
-  completo: 'bg-sky-100 text-sky-800',
-  carregado: 'bg-emerald-100 text-emerald-800',
-};
-
-// Pedido que ainda deve sair: aprovado e não carregado nem cancelado.
-function aberto(p: Pedido): boolean {
-  return p.status === 'aprovado' && p.situacao !== 'carregado';
-}
+const DIA = 86400000;
+const pct = (a: number, b: number) => (b ? ((a - b) / b) * 100 : null);
+const varTxt = (v: number | null, ref: string) => (v == null ? `sem base em ${ref}` : `${v >= 0 ? '+' : ''}${numero(v, 1)}% vs ${ref}`);
 
 export function PainelComercial() {
-  const hoje = hojeLocalISO();
-  const mes = hoje.slice(0, 7);
-
-  const { data, loading, error } = useAsync(async () => {
-    const [pedidos, carregamentos, lotes, clientes, produtos, devolucoes] = await Promise.all([
-      listPedidos(), listCarregamentos(), listLotes(), listClientes(), listProdutos(), listDevolucoes(),
-    ]);
-    return {
-      pedidos, carregamentos, lotes, devolucoes,
-      clientesMap: mapBy(clientes, 'id'),
-      produtosMap: mapBy(produtos, 'id'),
-    };
-  }, []);
-
-  if (error || (loading === false && !data)) return <ErroCarregamento mensagem={error} />;
-  if (loading || !data) {
-    return <div className="flex justify-center py-20"><Spinner className="h-7 w-7 text-brand-600" /></div>;
+  const { data, loading, error } = useAsync(carregarFaturamento, []);
+  if (error) return <ErroCarregamento mensagem={error} />;
+  if (loading || !data) return <div className="flex justify-center py-20"><Spinner className="h-7 w-7 text-brand-600" /></div>;
+  if (!data.notas.length) {
+    return <EmptyState title="Nenhuma nota importada" description="O painel de vendas usa o faturamento do Único. Importe o relatório em Comercial → Importar do Único." />;
   }
+  return <Painel d={data} />;
+}
 
-  const nomeCliente = (id: string | null) => (id ? data.clientesMap.get(id)?.nome ?? '—' : '—');
-  const nomeProduto = (id: string | null) => (id ? data.produtosMap.get(id)?.nome ?? '—' : '—');
+function Painel({ d }: { d: DadosFaturamento }) {
+  const ultima = d.notas[d.notas.length - 1]!.data;
+  const meses = [...new Set(d.notas.map((n) => n.data.slice(0, 7)))].sort().reverse();
+  const [mes, setMes] = useState(ultima.slice(0, 7));
+  const [ano, mm] = mes.split('-').map(Number) as [number, number];
+  const mesAnt = `${ano - 1}-${String(mm).padStart(2, '0')}`;
+  const rotMes = `${MESES[mm - 1]}/${ano}`;
 
-  // ── Carteira em aberto ──
-  const emAberto = data.pedidos.filter(aberto);
-  const pesoEmAberto = emAberto.reduce((s, p) => s + (p.peso_carga_kg ?? 0), 0);
-  const valorEmAberto = emAberto.reduce((s, p) => s + (p.valor_total_rs ?? 0), 0);
-  // Passou da data combinada e ainda não saiu — é o que o cliente cobra.
-  const atrasados = emAberto
-    .filter((p) => p.data && p.data < hoje)
-    .sort((a, b) => (a.data ?? '').localeCompare(b.data ?? ''));
-  const aguardando = [...emAberto].sort((a, b) => (a.data ?? '').localeCompare(b.data ?? ''));
+  const noMes = d.notas.filter((n) => n.data.startsWith(mes));
+  const bruto = noMes.reduce((s, n) => s + n.valor_total, 0);
+  const kg = noMes.reduce((s, n) => s + n.kg, 0);
+  // Mês ainda aberto (o último importado) compara só até o mesmo dia do ano anterior.
+  const parcial = mes === ultima.slice(0, 7);
+  const brutoAnoPassado = d.notas.filter((n) => n.data.startsWith(mesAnt) && (!parcial || n.data.slice(8) <= ultima.slice(8))).reduce((s, n) => s + n.valor_total, 0);
+  const devol = d.devolucoes.filter((v) => v.data.startsWith(mes)).reduce((s, v) => s + v.valor, 0);
+  // Acumulado do ano até o mesmo dia do ano anterior, para comparar igual com igual.
+  const fimRef = mes === ultima.slice(0, 7) ? ultima.slice(5) : `${String(mm).padStart(2, '0')}-31`;
+  const acum = d.notas.filter((n) => n.data.startsWith(String(ano)) && n.data.slice(5) <= fimRef).reduce((s, n) => s + n.valor_total, 0);
+  const acumAnt = d.notas.filter((n) => n.data.startsWith(String(ano - 1)) && n.data.slice(5) <= fimRef).reduce((s, n) => s + n.valor_total, 0);
 
-  const pendentesAprovacao = data.pedidos.filter((p) => p.status === 'pendente');
+  // Mês a mês: ano selecionado x anterior.
+  const serie = (a: number) => MESES.map((_, i) => d.notas.filter((n) => n.data.startsWith(`${a}-${String(i + 1).padStart(2, '0')}`)).reduce((s, n) => s + n.valor_total, 0));
+  const atual = serie(ano), anterior = serie(ano - 1);
+  const maxSerie = Math.max(1, ...atual, ...anterior);
 
-  // ── Saiu no mês ──
-  const doMes = data.carregamentos.filter((c) => c.status === 'carregado' && c.data?.startsWith(mes));
-  const pesoMes = doMes.reduce((s, c) => s + (c.peso_kg ?? 0), 0);
-  const clientesDoMes = new Set(doMes.map((c) => c.cliente_id).filter(Boolean)).size;
+  // Clientes do mês.
+  const porCli = new Map<number, { v: number; kg: number }>();
+  for (const n of noMes) { const o = porCli.get(n.cliente_codigo) ?? { v: 0, kg: 0 }; o.v += n.valor_total; o.kg += n.kg; porCli.set(n.cliente_codigo, o); }
+  const topCli = [...porCli].sort((a, b) => b[1].v - a[1].v);
 
-  // ── Dinheiro do mês ──
-  // O valor da venda sai do pedido, que é onde o preço é lançado: o
-  // carregamento sabe o peso, não o preço. Carga sem pedido vinculado entra em
-  // quilos e fica fora do valor — melhor faltar no total do que inventar preço.
-  const pedidoPorId = mapBy(data.pedidos, 'id');
-  const vendidoMes = doMes.reduce((s, c) => {
-    const p = c.pedido_id ? pedidoPorId.get(c.pedido_id) : null;
-    if (p?.valor_rs != null && c.peso_kg != null) return s + p.valor_rs * c.peso_kg;
-    return s + (p?.valor_total_rs ?? 0);
-  }, 0);
-  const cargasSemPreco = doMes.filter((c) => {
-    const p = c.pedido_id ? pedidoPorId.get(c.pedido_id) : null;
-    return p?.valor_rs == null && p?.valor_total_rs == null;
-  }).length;
+  // 80/20 dos últimos 12 meses.
+  const ref = new Date(`${ultima}T12:00:00`).getTime();
+  const doze = d.notas.filter((n) => ref - new Date(`${n.data}T12:00:00`).getTime() < 365 * DIA);
+  const tot12 = new Map<number, number>();
+  for (const n of doze) tot12.set(n.cliente_codigo, (tot12.get(n.cliente_codigo) ?? 0) + n.valor_total);
+  const g8020 = clientes8020(tot12);
+  const total12 = [...tot12.values()].reduce((s, v) => s + v, 0);
 
-  const devolucoesMes = data.devolucoes.filter((d) => d.data?.startsWith(mes));
-  const devolvidoMes = devolucoesMes.reduce((s, d) => s + (d.valor_total_rs ?? 0), 0);
-  const pesoDevolvido = devolucoesMes.reduce((s, d) => s + (d.peso_kg ?? 0), 0);
-  const { liquido, percentualDevolvido } = resumoVendas(vendidoMes, devolvidoMes);
+  // Recompra: quem passou do intervalo normal de compra (mín. 4 compras, padrão 15 dias).
+  const datas = new Map<number, string[]>();
+  for (const n of d.notas) { const a = datas.get(n.cliente_codigo) ?? []; if (a[a.length - 1] !== n.data) a.push(n.data); datas.set(n.cliente_codigo, a); }
+  const alerta = [...datas].map(([cc, ds]) => {
+    const gaps = ds.slice(1).map((x, i) => (new Date(x).getTime() - new Date(ds[i]!).getTime()) / DIA).sort((a, b) => a - b);
+    const intervalo = gaps.length >= 3 ? Math.max(7, gaps[Math.floor(gaps.length / 2)]!) : 15;
+    const sem = Math.round((ref - new Date(`${ds[ds.length - 1]}T12:00:00`).getTime()) / DIA);
+    const status = sem > intervalo * 3 ? 'parado' : sem > intervalo * 1.5 ? 'risco' : 'ativo';
+    return { cc, intervalo, sem, status, v12: tot12.get(cc) ?? 0 };
+  }).filter((c) => c.status !== 'ativo' && c.v12 >= 10000).sort((a, b) => b.v12 - a.v12);
 
-  // ── Pronto para vender ──
-  // Só lote liberado conta: aguardando liberação é promessa, não estoque.
-  const liberados = data.lotes.filter((l) => l.status === 'liberado');
-  const kgLiberado = liberados.reduce((s, l) => s + (l.quantidade ?? 0), 0);
-  const porProduto = new Map<string, number>();
-  for (const l of liberados) {
-    porProduto.set(l.produto_id, (porProduto.get(l.produto_id) ?? 0) + (l.quantidade ?? 0));
-  }
-  const estoquePorProduto = [...porProduto.entries()].sort((a, b) => b[1] - a[1]);
+  // Produtos do mês.
+  const porProd = new Map<string, { v: number; kg: number }>();
+  for (const n of noMes) { const k = d.nomeProduto(n.produto_codigo, n.produto_nome); const o = porProd.get(k) ?? { v: 0, kg: 0 }; o.v += n.valor_total; o.kg += n.kg; porProd.set(k, o); }
+  const topProd = [...porProd].sort((a, b) => b[1].v - a[1].v).slice(0, 6);
 
-  // ── Clientes do mês, por peso carregado ──
-  const pesoPorCliente = new Map<string, number>();
-  for (const c of doMes) {
-    if (!c.cliente_id) continue;
-    pesoPorCliente.set(c.cliente_id, (pesoPorCliente.get(c.cliente_id) ?? 0) + (c.peso_kg ?? 0));
-  }
-  const topClientes = [...pesoPorCliente.entries()].sort((a, b) => b[1] - a[1]).slice(0, 6);
-
+  const vMes = pct(bruto, brutoAnoPassado), vAcum = pct(acum, acumAnt);
   return (
     <>
-      <div className="grid gap-3.5 sm:grid-cols-2 lg:grid-cols-3">
-        <Kpi label="Vendido no mês" valor={formatarReais(vendidoMes)}
-          sub={cargasSemPreco > 0
-            ? `${formatarQuantidade(pesoMes)} kg · ${cargasSemPreco} carga(s) sem preço lançado`
-            : `${formatarQuantidade(pesoMes)} kg em ${doMes.length} carga(s)`} />
-        <Kpi label="Devolvido no mês" valor={devolvidoMes > 0 ? `− ${formatarReais(devolvidoMes)}` : formatarReais(0)}
-          sub={devolucoesMes.length > 0
-            ? `${devolucoesMes.length} devolução(ões) · ${formatarQuantidade(pesoDevolvido)} kg`
-            : 'nenhuma devolução registrada'}
-          tom={percentualDevolvido != null && percentualDevolvido >= 3 ? 'critico'
-            : devolvidoMes > 0 ? 'alerta' : 'neutro'} />
-        <Kpi label="Venda líquida" valor={formatarReais(liquido)}
-          sub={percentualDevolvido != null
-            ? `${percentualDevolvido.toLocaleString('pt-BR', { maximumFractionDigits: 1 })}% devolvido`
-            : 'sem venda com preço no mês'} />
-        <Kpi label="Pedidos em aberto" valor={String(emAberto.length)}
-          sub={pesoEmAberto > 0 ? `${formatarQuantidade(pesoEmAberto)} kg a entregar` : 'nada a entregar'}
-          tom={emAberto.length > 0 ? 'alerta' : 'neutro'} />
-        <Kpi label="Passaram da data" valor={String(atrasados.length)}
-          sub={atrasados.length > 0
-            ? `o mais antigo de ${formatarData(atrasados[0]?.data ?? null)}`
-            : 'nenhum pedido atrasado'}
-          tom={atrasados.length > 0 ? 'critico' : 'neutro'} />
-        <Kpi label="Pronto para vender" valor={`${formatarQuantidade(kgLiberado)} kg`}
-          sub={liberados.length > 0 ? `${liberados.length} lote(s) liberado(s)` : 'nenhum lote liberado'} />
+      <div className="mb-4 flex flex-wrap items-center justify-between gap-3">
+        <p className="text-sm text-slate-500">Faturamento do Único até <b>{dataBR(ultima)}</b> · <Link to="/importar-unico" className="font-medium text-brand-700 hover:underline">atualizar</Link></p>
+        <div className="w-40"><Select value={mes} onChange={(e) => setMes(e.target.value)}>{meses.map((m) => <option key={m} value={m}>{MESES[Number(m.slice(5)) - 1]}/{m.slice(0, 4)}</option>)}</Select></div>
       </div>
 
-      <div className="mt-3.5 grid gap-3.5 lg:grid-cols-[1.55fr_1fr] lg:items-start">
-        <div className="flex min-w-0 flex-col gap-3.5">
-          {/* A carregar */}
-          <Card className="overflow-hidden">
-            <div className="px-[18px] pt-[18px]">
-              <CardTitle sub="Pedidos aprovados que ainda não saíram, do mais antigo para o mais novo.">
-                A carregar
-              </CardTitle>
-            </div>
-            {aguardando.length === 0 ? (
-              <div className="px-[18px] pb-[18px]">
-                <EmptyState title="Nenhum pedido em aberto"
-                  description="Pedidos aprovados e ainda não carregados aparecem aqui." />
+      <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-3">
+        <Kpi label={`Faturado em ${rotMes}`} valor={reais(bruto)} sub={varTxt(vMes, parcial ? `1–${Number(ultima.slice(8))}/${MESES[mm - 1]}/${ano - 1}` : `${MESES[mm - 1]}/${ano - 1}`)} tom={vMes != null && vMes < -10 ? 'alerta' : 'neutro'} />
+        <Kpi label="Devolvido no mês" valor={reais(devol)} sub={devol ? `${numero((devol / (bruto || 1)) * 100, 1)}% do faturado` : 'nenhuma devolução'} tom={devol ? 'alerta' : 'neutro'} />
+        <Kpi label="Líquido no mês" valor={reais(bruto - devol)} sub={`${noMes.length} item(ns) de nota · ${porCli.size} cliente(s)`} />
+        <Kpi label={`Acumulado ${ano}`} valor={reais(acum)} sub={varTxt(vAcum, `mesmo período de ${ano - 1}`)} tom={vAcum != null && vAcum < -10 ? 'alerta' : 'neutro'} />
+        <Kpi label="Volume · preço médio" valor={`${numero(kg / 1000, 1)} t`} sub={kg ? `${reais(bruto / kg)}/kg no mês` : 'sem volume no mês'} />
+        <Kpi label="Clientes parados ou em risco" valor={String(alerta.length)} sub={`${reais(alerta.reduce((s, c) => s + c.v12, 0), 0)} faturados por eles em 12 meses`} tom={alerta.some((c) => c.status === 'parado') ? 'critico' : alerta.length ? 'alerta' : 'neutro'} />
+      </div>
+
+      <div className="mt-4 grid gap-4 lg:grid-cols-[1.4fr_1fr]">
+        <Card className="p-5">
+          <CardTitle>Faturamento mês a mês</CardTitle>
+          <p className="mb-3 text-xs text-slate-500"><span className="mr-1 inline-block h-2 w-3 rounded-sm bg-brand-600" />{ano} <span className="ml-3 mr-1 inline-block h-2 w-3 rounded-sm bg-slate-300" />{ano - 1}</p>
+          <div className="grid h-44 grid-cols-12 items-end gap-1.5">
+            {MESES.map((m, i) => (
+              <div key={m} className="flex h-full flex-col items-center justify-end" title={`${m}: ${reais(atual[i]!)} (${ano - 1}: ${reais(anterior[i]!)})`}>
+                <div className="flex h-full w-full items-end justify-center gap-0.5">
+                  <span className="w-2/5 rounded-t bg-slate-300" style={{ height: `${(anterior[i]! / maxSerie) * 100}%` }} />
+                  <span className={`w-2/5 rounded-t ${i === mm - 1 ? 'bg-brand-700' : 'bg-brand-500'}`} style={{ height: `${(atual[i]! / maxSerie) * 100}%` }} />
+                </div>
+                <span className={`mt-1 text-[11px] ${i === mm - 1 ? 'font-bold text-slate-800' : 'text-slate-500'}`}>{m}</span>
               </div>
-            ) : (
-              <div className="overflow-x-auto">
-                <table className="w-full text-sm">
-                  <thead>
-                    <tr className={LINHA_CABECALHO}>
-                      <th className="px-4 py-[11px]">Pedido</th>
-                      <th className="px-4 py-[11px]">Cliente</th>
-                      <th className="hidden px-4 py-[11px] md:table-cell">Produto</th>
-                      <th className="px-4 py-[11px] text-right">Peso</th>
-                      <th className="px-4 py-[11px]">Situação</th>
-                    </tr>
-                  </thead>
-                  <tbody>
-                    {aguardando.slice(0, 10).map((p) => {
-                      const atrasado = !!p.data && p.data < hoje;
-                      return (
-                        <tr key={p.id}
-                          className={`border-b border-slate-100 last:border-0 border-l-[3px] ${
-                            atrasado ? 'border-l-red-500' : 'border-l-transparent'
-                          }`}>
-                          <td className="px-4 py-2.5">
-                            <span className="font-semibold text-slate-900">nº {p.numero}</span>
-                            <span className="block text-[11px] text-slate-400">
-                              {formatarData(p.data)}{atrasado ? ' · atrasado' : ''}
-                            </span>
-                          </td>
-                          <td className="px-4 py-2.5 text-slate-700">{nomeCliente(p.cliente_id)}</td>
-                          <td className="hidden px-4 py-2.5 text-slate-600 md:table-cell">
-                            {nomeProduto(p.produto_id)}
-                          </td>
-                          <td className="px-4 py-2.5 text-right tabular-nums text-slate-700">
-                            {p.peso_carga_kg != null ? `${formatarQuantidade(p.peso_carga_kg)} kg` : '—'}
-                          </td>
-                          <td className="px-4 py-2.5">
-                            <span className={`rounded-full px-2 py-0.5 text-[11px] font-semibold ${TOM_SITUACAO[p.situacao]}`}>
-                              {SITUACAO_PEDIDO_LABEL[p.situacao]}
-                            </span>
-                          </td>
-                        </tr>
-                      );
-                    })}
-                  </tbody>
-                </table>
-              </div>
-            )}
-            <div className="flex flex-wrap items-center justify-between gap-3 border-t border-slate-100 px-[18px] py-3 text-xs text-slate-500">
-              <span>
-                {valorEmAberto > 0 ? `${formatarReais(valorEmAberto)} em carteira` : 'carteira sem valor lançado'}
-                {aguardando.length > 10 ? ` · +${aguardando.length - 10} não exibido(s)` : ''}
-              </span>
-              <Link to="/pedidos" className="font-semibold text-brand-700 hover:underline">Pedidos →</Link>
-            </div>
-          </Card>
-
-          {/* Saiu recentemente */}
-          <Card className="overflow-hidden">
-            <div className="px-[18px] pt-[18px]">
-              <CardTitle sub="Últimos carregamentos, com placa e nota.">Saiu da fábrica</CardTitle>
-            </div>
-            {data.carregamentos.length === 0 ? (
-              <div className="px-[18px] pb-[18px]">
-                <EmptyState title="Nenhum carregamento"
-                  description="As cargas expedidas aparecerão aqui." />
-              </div>
-            ) : (
-              <div className="overflow-x-auto">
-                <table className="w-full text-sm">
-                  <thead>
-                    <tr className={LINHA_CABECALHO}>
-                      <th className="px-4 py-[11px]">Data</th>
-                      <th className="px-4 py-[11px]">Cliente</th>
-                      <th className="hidden px-4 py-[11px] md:table-cell">Placa</th>
-                      <th className="hidden px-4 py-[11px] lg:table-cell">NF</th>
-                      <th className="px-4 py-[11px] text-right">Peso</th>
-                    </tr>
-                  </thead>
-                  <tbody>
-                    {data.carregamentos.slice(0, 8).map((c) => (
-                      <tr key={c.id} className="border-b border-slate-100 last:border-0">
-                        <td className="px-4 py-2.5 text-slate-600">{formatarData(c.data)}</td>
-                        <td className="px-4 py-2.5 text-slate-700">{nomeCliente(c.cliente_id)}</td>
-                        <td className="hidden px-4 py-2.5 text-slate-500 md:table-cell">{c.placa ?? '—'}</td>
-                        <td className="hidden px-4 py-2.5 text-slate-500 lg:table-cell">{c.nota_fiscal ?? '—'}</td>
-                        <td className="px-4 py-2.5 text-right tabular-nums text-slate-700">
-                          {c.peso_kg != null ? `${formatarQuantidade(c.peso_kg)} kg` : '—'}
-                        </td>
-                      </tr>
-                    ))}
-                  </tbody>
-                </table>
-              </div>
-            )}
-            <div className="flex flex-wrap items-center justify-between gap-3 border-t border-slate-100 px-[18px] py-3 text-xs text-slate-500">
-              <span>{formatarQuantidade(pesoMes)} kg no mês</span>
-              <Link to="/expedicao" className="font-semibold text-brand-700 hover:underline">Expedição →</Link>
-            </div>
-          </Card>
-        </div>
-
-        <div className="flex min-w-0 flex-col gap-3.5">
-          {/* Estoque pronto */}
-          <Card className="p-[18px]">
-            <CardTitle sub="Lote liberado pela qualidade — o que dá para prometer hoje.">
-              Pronto para vender
-            </CardTitle>
-            {estoquePorProduto.length === 0 ? (
-              <p className="rounded-lg bg-slate-50 px-4 py-3 text-sm text-slate-500">
-                Nenhum lote liberado. Lote aguardando liberação é promessa, não estoque.
-              </p>
-            ) : (
-              <ul className="flex flex-col gap-2.5">
-                {estoquePorProduto.map(([produtoId, kg]) => (
-                  <li key={produtoId} className="flex items-baseline justify-between gap-3 text-[13px]">
-                    <span className="min-w-0 truncate text-slate-700">{nomeProduto(produtoId)}</span>
-                    <span className="shrink-0 font-semibold tabular-nums text-slate-900">
-                      {formatarQuantidade(kg)} kg
-                    </span>
-                  </li>
-                ))}
-              </ul>
-            )}
-            <div className="mt-4 flex items-center justify-between text-xs text-slate-500">
-              <span>{liberados.length} lote(s)</span>
-              <Link to="/lotes" className="font-semibold text-brand-700 hover:underline">Lotes →</Link>
-            </div>
-          </Card>
-
-          {/* Aguardando aprovação */}
-          {pendentesAprovacao.length > 0 && (
-            <Card className="p-[18px]">
-              <CardTitle sub="Pedidos lançados que ainda não foram aprovados.">
-                Aguardando aprovação
-              </CardTitle>
-              <ul className="flex flex-col gap-2.5">
-                {pendentesAprovacao.slice(0, 6).map((p) => (
-                  <li key={p.id} className="flex items-baseline justify-between gap-3 text-[13px]">
-                    <span className="min-w-0">
-                      <span className="block truncate text-slate-700">{nomeCliente(p.cliente_id)}</span>
-                      <span className="text-[11px] text-slate-400">
-                        nº {p.numero} · {formatarData(p.data)}
-                      </span>
-                    </span>
-                    <span className="shrink-0 tabular-nums text-slate-600">
-                      {p.peso_carga_kg != null ? `${formatarQuantidade(p.peso_carga_kg)} kg` : '—'}
-                    </span>
-                  </li>
-                ))}
-              </ul>
-            </Card>
-          )}
-
-          {/* Devoluções do mês */}
-          <Card className="p-[18px]">
-            <CardTitle sub="O que voltou no mês, com o motivo.">Devoluções</CardTitle>
-            {devolucoesMes.length === 0 ? (
-              <p className="rounded-lg bg-slate-50 px-4 py-3 text-sm text-slate-500">
-                Nenhuma devolução registrada neste mês.
-              </p>
-            ) : (
-              <ul className="flex flex-col gap-2.5">
-                {devolucoesMes.slice(0, 6).map((d) => (
-                  <li key={d.id} className="flex items-start justify-between gap-3 text-[13px]">
-                    <span className="min-w-0">
-                      <span className="block truncate text-slate-700">{nomeCliente(d.cliente_id)}</span>
-                      <span className="mt-0.5 flex flex-wrap items-center gap-1.5">
-                        <span className={`rounded-full px-2 py-0.5 text-[10.5px] font-semibold ${MOTIVO_DEVOLUCAO_TOM[d.motivo]}`}>
-                          {MOTIVO_DEVOLUCAO_LABEL[d.motivo]}
-                        </span>
-                        <span className="text-[11px] text-slate-400">{formatarData(d.data)}</span>
-                      </span>
-                    </span>
-                    <span className="shrink-0 text-right">
-                      <span className="block font-semibold tabular-nums text-red-700">
-                        {d.valor_total_rs ? `− ${formatarReais(d.valor_total_rs)}` : '—'}
-                      </span>
-                      <span className="text-[11px] text-slate-400">
-                        {d.peso_kg != null ? `${formatarQuantidade(d.peso_kg)} kg` : ''}
-                      </span>
-                    </span>
-                  </li>
-                ))}
-              </ul>
-            )}
-            <div className="mt-4 flex items-center justify-between text-xs text-slate-500">
-              <span>
-                {percentualDevolvido != null
-                  ? `${percentualDevolvido.toLocaleString('pt-BR', { maximumFractionDigits: 1 })}% do vendido`
-                  : 'sem venda com preço no mês'}
-              </span>
-              <Link to="/devolucoes" className="font-semibold text-brand-700 hover:underline">
-                Devoluções →
-              </Link>
-            </div>
-          </Card>
-
-          {/* Clientes do mês */}
-          <Card className="p-[18px]">
-            <CardTitle sub="Por peso carregado no mês corrente.">Clientes do mês</CardTitle>
-            {topClientes.length === 0 ? (
-              <p className="rounded-lg bg-slate-50 px-4 py-3 text-sm text-slate-500">
-                Nenhum carregamento neste mês.
-              </p>
-            ) : (
-              <ul className="flex flex-col gap-2.5">
-                {topClientes.map(([clienteId, kg]) => (
-                  <li key={clienteId} className="flex items-baseline justify-between gap-3 text-[13px]">
-                    <span className="min-w-0 truncate text-slate-700">{nomeCliente(clienteId)}</span>
-                    <span className="shrink-0 font-semibold tabular-nums text-slate-900">
-                      {formatarQuantidade(kg)} kg
-                    </span>
-                  </li>
-                ))}
-              </ul>
-            )}
-            <div className="mt-4 flex items-center justify-between text-xs text-slate-500">
-              <span>{clientesDoMes} cliente(s) atendido(s)</span>
-              <Link to="/comercial" className="font-semibold text-brand-700 hover:underline">Carteira →</Link>
-            </div>
-          </Card>
-
-          {/* O que este painel ainda não é. */}
-          <div className="rounded-[10px] border border-dashed border-slate-300 bg-white px-4 py-3.5 text-xs leading-relaxed text-slate-600">
-            <strong className="font-semibold text-slate-800">De onde vem o valor:</strong> o preço é
-            o do pedido, aplicado ao peso realmente carregado — o carregamento sabe o peso, não o
-            preço. Carga sem pedido vinculado conta em quilos e fica fora do valor: melhor faltar no
-            total do que inventar preço. O faturamento oficial nasce no UNICO e entra junto com a
-            importação do BI; até lá, este é o valor da venda, não da nota.
+            ))}
           </div>
+          <Link to="/resumo-faturamento" className="mt-3 inline-block text-xs font-medium text-brand-700 hover:underline">Resumo de faturamento →</Link>
+        </Card>
+
+        <Card className="p-5">
+          <CardTitle>Clientes de {rotMes}</CardTitle>
+          {topCli.length === 0 ? <p className="mt-3 text-sm text-slate-500">Nenhuma venda neste mês.</p> : (
+            <ul className="mt-3 space-y-2 text-sm">
+              {topCli.slice(0, 8).map(([cc, o]) => (
+                <li key={cc}>
+                  <div className="flex justify-between gap-2"><span className="truncate" title={d.nomeCliente(cc)}>{d.nomeCliente(cc)}</span><span className="shrink-0 font-semibold tabular-nums">{reais(o.v, 0)}</span></div>
+                  <div className="mt-0.5 h-1.5 rounded bg-slate-100"><div className="h-full rounded bg-brand-500" style={{ width: `${(o.v / topCli[0]![1].v) * 100}%` }} /></div>
+                </li>
+              ))}
+            </ul>
+          )}
+          {topCli.length > 8 && <p className="mt-2 text-xs text-slate-500">+ {topCli.length - 8} cliente(s)</p>}
+        </Card>
+      </div>
+
+      <div className="mt-4 grid gap-4 lg:grid-cols-3">
+        <Card className="p-5 lg:col-span-2">
+          <CardTitle>Recompra atrasada</CardTitle>
+          <p className="mb-3 text-xs text-slate-500">Clientes (com R$ 10 mil ou mais em 12 meses) que passaram do intervalo normal de compra deles. Em risco: 1,5× o intervalo; parado: 3×.</p>
+          {alerta.length === 0 ? <p className="text-sm text-slate-500">Todos dentro do ritmo normal.</p> : (
+            <table className="w-full text-sm tabular-nums">
+              <thead className="text-xs uppercase tracking-wide text-slate-400"><tr><th className="py-1 text-left">Cliente</th><th className="py-1 text-right">Compra a cada</th><th className="py-1 text-right">Sem comprar</th><th className="py-1 text-right">12 meses</th></tr></thead>
+              <tbody>{alerta.slice(0, 10).map((c) => (
+                <tr key={c.cc} className="border-t border-slate-100">
+                  <td className="py-1.5"><span className={`mr-2 rounded-full px-2 text-[11px] font-semibold ${c.status === 'parado' ? 'bg-red-100 text-red-700' : 'bg-amber-100 text-amber-800'}`}>{c.status === 'parado' ? 'Parado' : 'Em risco'}</span>{d.nomeCliente(c.cc)}</td>
+                  <td className="py-1.5 text-right">{Math.round(c.intervalo)} dias</td>
+                  <td className="py-1.5 text-right font-semibold">{c.sem} dias</td>
+                  <td className="py-1.5 text-right">{reais(c.v12, 0)}</td>
+                </tr>
+              ))}</tbody>
+            </table>
+          )}
+        </Card>
+
+        <div className="space-y-4">
+          <Card className="p-5">
+            <CardTitle>Concentração (12 meses)</CardTitle>
+            <p className="mt-2 text-sm text-slate-600"><b>{g8020.size}</b> cliente(s) fazem 80% do faturamento:</p>
+            <ul className="mt-2 space-y-1 text-sm">
+              {[...g8020].map((cc) => <li key={cc} className="flex justify-between gap-2"><span className="truncate">{d.nomeCliente(cc)}</span><span className="shrink-0 tabular-nums text-slate-500">{numero(((tot12.get(cc) ?? 0) / total12) * 100, 1)}%</span></li>)}
+            </ul>
+          </Card>
+          <Card className="p-5">
+            <CardTitle>Produtos de {rotMes}</CardTitle>
+            {topProd.length === 0 ? <p className="mt-2 text-sm text-slate-500">Nenhuma venda neste mês.</p> : (
+              <ul className="mt-2 space-y-1 text-sm">
+                {topProd.map(([p, o]) => <li key={p} className="flex justify-between gap-2"><span className="truncate" title={p}>{p}</span><span className="shrink-0 tabular-nums text-slate-500">{numero(o.kg / 1000, 1)} t</span></li>)}
+              </ul>
+            )}
+            <Link to="/relacao-faturamento" className="mt-3 inline-block text-xs font-medium text-brand-700 hover:underline">Relação de faturamento →</Link>
+          </Card>
         </div>
       </div>
     </>

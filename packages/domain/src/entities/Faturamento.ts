@@ -25,6 +25,9 @@ const num = (s: string): number => {
 /** Lê o relatório do Único. Ignora cabeçalhos, rodapés e linhas fora do padrão. */
 export function parseRelatorioUnico(texto: string): NotaFaturamento[] {
   const notas: NotaFaturamento[] = [];
+  // Uma nota com vários produtos repete o CONTROLE em cada linha: a chave
+  // de cada item é CONTROLE-posição (1, 2, …) na ordem do relatório.
+  const itens = new Map<string, number>();
   for (const l of texto.split(/\r?\n/)) {
     if (!LINHA.test(l)) continue;
     const [d, m, a] = l.slice(18, 28).split('/');
@@ -33,8 +36,11 @@ export function parseRelatorioUnico(texto: string): NotaFaturamento[] {
     const q1 = num(l.slice(87, 99));
     const q2 = num(l.slice(119, 131));
     const prod = l.slice(56, 61).trim();
+    const ctrl = l.slice(0, 10);
+    const item = (itens.get(ctrl) ?? 0) + 1;
+    itens.set(ctrl, item);
     notas.push({
-      controle: l.slice(0, 10),
+      controle: `${ctrl}-${item}`,
       numero: Number(l.slice(11, 17)) || null,
       data: `${a}-${m}-${d}`,
       cliente_codigo: Number(l.slice(29, 34)),

@@ -12,10 +12,17 @@ describe('parseRelatorioUnico', () => {
   const n = parseRelatorioUnico(TXT);
   it('lê só as linhas de nota', () => expect(n).toHaveLength(2));
   it('usa a quantidade em KG da 2ª unidade quando a 1ª não é KG', () => {
-    expect(n[0]).toMatchObject({ controle: '0000001185', numero: 1140, data: '2015-11-09', cliente_codigo: 72, unidade: 'SCS', quantidade: 200, preco_unitario: 48, kg: 10000, valor_total: 9600 });
+    expect(n[0]).toMatchObject({ controle: '0000001185-1', numero: 1140, data: '2015-11-09', cliente_codigo: 72, unidade: 'SCS', quantidade: 200, preco_unitario: 48, kg: 10000, valor_total: 9600 });
   });
   it('usa a 1ª quantidade quando ela já é KG', () => {
     expect(n[1]).toMatchObject({ cliente_codigo: 574, produto_codigo: 8593, kg: 33680, valor_total: 90936, preco_unitario: 2.7 });
+  });
+});
+
+describe('nota com vários produtos', () => {
+  it('numera os itens que repetem o controle', () => {
+    const l = TXT.split('\r\n')[2]!;
+    expect(parseRelatorioUnico([l, l].join('\n')).map((n) => n.controle)).toEqual(['0000001185-1', '0000001185-2']);
   });
 });
 

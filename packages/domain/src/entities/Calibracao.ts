@@ -43,6 +43,9 @@ export interface Calibracao {
   verificado_em: string | null;
   verificado_por: string | null;
   anexo_url: string | null;
+  // PDF do certificado (bucket privado 'calibracao').
+  arquivo_path?: string | null;
+  arquivo_nome?: string | null;
   registrado_em: string;
   created_at: string;
   created_by: string | null;

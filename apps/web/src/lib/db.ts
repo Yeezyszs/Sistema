@@ -2685,3 +2685,23 @@ export async function importarFatNotas(
     aoAvancar?.(Math.min(i + 500, notas.length));
   }
 }
+
+// ── PDF do certificado de calibração (bucket privado 'calibracao') ──
+export async function anexarPdfCalibracao(c: { id: string; arquivo_path?: string | null }, arquivo: File): Promise<void> {
+  const path = `${c.id}/${Date.now()}-${nomeArquivoSeguro(arquivo.name)}`;
+  const up = await supabase.storage.from('calibracao')
+    .upload(path, await conteudoDoArquivo(arquivo), { upsert: false, contentType: arquivo.type || undefined });
+  if (up.error) throw new Error(up.error.message);
+  const res = await qualidade().from('calibracoes').update({ arquivo_path: path, arquivo_nome: arquivo.name }).eq('id', c.id).select('id');
+  if (res.error || !res.data?.length) {
+    await supabase.storage.from('calibracao').remove([path]);
+    throw new Error(res.error?.message ?? 'Sem permissão para anexar neste certificado.');
+  }
+  if (c.arquivo_path) await supabase.storage.from('calibracao').remove([c.arquivo_path]);
+}
+export async function removerPdfCalibracao(c: { id: string; arquivo_path?: string | null }): Promise<void> {
+  if (!c.arquivo_path) return;
+  const res = await qualidade().from('calibracoes').update({ arquivo_path: null, arquivo_nome: null }).eq('id', c.id).select('id');
+  if (res.error || !res.data?.length) throw new Error(res.error?.message ?? 'Sem permissão para excluir o PDF.');
+  await supabase.storage.from('calibracao').remove([c.arquivo_path]);
+}

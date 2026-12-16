@@ -8,7 +8,11 @@ import {
   criarInstrumento,
   listCalibracoes,
   criarCalibracao,
+  anexarPdfCalibracao,
+  removerPdfCalibracao,
+  urlAssinadaDocumento,
 } from '../../lib/db';
+import { useAuth } from '../../lib/auth';
 import { useAsync } from '../../lib/useAsync';
 import { formatarData, hojeLocalISO } from '../../lib/format';
 import {
@@ -202,6 +206,7 @@ export function CalibracaoPage() {
                       <td className="px-4 py-3 text-slate-700">{ultima?.valido_ate ? formatarData(ultima.valido_ate) : '—'}</td>
                       <td className="hidden px-4 py-3 text-xs text-slate-500 lg:table-cell">
                         {ultima?.certificado_numero ?? '—'}
+                        {ultima?.arquivo_path && <BotaoPdf path={ultima.arquivo_path} className="ml-2" />}
                         {ultima && !ultima.conforme && <span className="ml-1 font-semibold text-red-700">NC</span>}
                       </td>
                       <td className="px-4 py-3">
@@ -223,6 +228,7 @@ export function CalibracaoPage() {
           certificados={data.calibracoes.filter((c) => c.instrumento_id === detalhe.id)}
           onFechar={() => setDetalhe(null)}
           onNovo={() => { setRegistrarPara(detalhe.id); setDetalhe(null); }}
+          onMudou={() => setRecarregar((n) => n + 1)}
         />
       )}
 
@@ -280,9 +286,63 @@ export function CalibracaoPage() {
   );
 }
 
-function ModalDetalhe({ inst, certificados, onFechar, onNovo }: {
-  inst: Instrumento; certificados: Calibracao[]; onFechar: () => void; onNovo: () => void;
+function BotaoPdf({ path, className = '' }: { path: string; className?: string }) {
+  const toast = useToast();
+  return (
+    <button
+      type="button"
+      className={`rounded bg-red-50 px-1.5 py-0.5 text-[11px] font-semibold text-red-700 hover:bg-red-100 ${className}`}
+      onClick={async (e) => {
+        e.stopPropagation();
+        // Abre a aba antes do await: navegador bloqueia popup aberto depois.
+        const aba = window.open('', '_blank');
+        try { const url = await urlAssinadaDocumento(path, 'calibracao'); if (aba) aba.location.href = url; else window.open(url, '_blank'); }
+        catch (err) { aba?.close(); toast.erro(err instanceof Error ? err.message : 'Não foi possível abrir o PDF.'); }
+      }}
+    >PDF</button>
+  );
+}
+
+function AnexoCertificado({ c, podeEditar, onMudou }: { c: Calibracao; podeEditar: boolean; onMudou: () => void }) {
+  const toast = useToast();
+  const [enviando, setEnviando] = useState(false);
+  const enviar = async (f: File) => {
+    setEnviando(true);
+    try { await anexarPdfCalibracao(c, f); toast.sucesso('PDF anexado.'); onMudou(); }
+    catch (e) { toast.erro(e instanceof Error ? e.message : 'Não foi possível anexar.'); }
+    finally { setEnviando(false); }
+  };
+  const excluir = async () => {
+    if (!window.confirm('Excluir o PDF deste certificado? O certificado continua registrado.')) return;
+    try { await removerPdfCalibracao(c); toast.sucesso('PDF excluído.'); onMudou(); }
+    catch (e) { toast.erro(e instanceof Error ? e.message : 'Não foi possível excluir.'); }
+  };
+  return (
+    <div className="mt-3 flex flex-wrap items-center gap-2 border-t border-slate-100 pt-3 text-[13px]">
+      {c.arquivo_path ? (
+        <>
+          <BotaoPdf path={c.arquivo_path} />
+          <span className="max-w-[260px] truncate text-slate-600" title={c.arquivo_nome ?? ''}>{c.arquivo_nome}</span>
+        </>
+      ) : <span className="text-slate-400">Sem PDF do certificado.</span>}
+      {podeEditar && (
+        <span className="ml-auto flex gap-2">
+          <label className={`cursor-pointer rounded-lg border border-slate-300 px-3 py-1 font-medium text-slate-700 hover:bg-slate-50 ${enviando ? 'pointer-events-none opacity-60' : ''}`}>
+            {enviando ? 'Enviando…' : c.arquivo_path ? 'Trocar PDF' : 'Anexar PDF'}
+            <input type="file" accept="application/pdf,image/*" className="hidden" onChange={(e) => { const f = e.target.files?.[0]; if (f) void enviar(f); e.target.value = ''; }} />
+          </label>
+          {c.arquivo_path && <button type="button" onClick={() => void excluir()} className="rounded-lg border border-red-200 px-3 py-1 font-medium text-red-700 hover:bg-red-50">Excluir PDF</button>}
+        </span>
+      )}
+    </div>
+  );
+}
+
+function ModalDetalhe({ inst, certificados, onFechar, onNovo, onMudou }: {
+  inst: Instrumento; certificados: Calibracao[]; onFechar: () => void; onNovo: () => void; onMudou: () => void;
 }) {
+  const { perfis } = useAuth();
+  const podeEditar = perfis.some((p) => ['qualidade', 'gestao', 'manutencao', 'administrador'].includes(p));
   const ordenados = [...certificados].sort((a, b) => b.calibrado_em.localeCompare(a.calibrado_em));
   const linha = (rotulo: string, valor: string | null | undefined) => (
     <div><dt className="text-xs text-slate-400">{rotulo}</dt><dd className="text-[13px] text-slate-800">{valor || '—'}</dd></div>
@@ -321,6 +381,7 @@ function ModalDetalhe({ inst, certificados, onFechar, onNovo }: {
                 {linha('Verificação', c.verificado_em ? `${formatarData(c.verificado_em)}${c.verificado_por ? ` · ${c.verificado_por}` : ''}` : c.verificado_por)}
               </dl>
               {c.analise_critica && <p className="mt-2 text-[13px] leading-relaxed text-slate-600"><span className="font-semibold text-slate-700">Análise crítica: </span>{c.analise_critica}</p>}
+              <AnexoCertificado c={c} podeEditar={podeEditar} onMudou={onMudou} />
             </div>
           );
         })}

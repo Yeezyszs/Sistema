@@ -4,6 +4,13 @@ import { useAuth } from '../lib/auth';
 import { Button, Card, Field, TextInput } from '../components/ui';
 import { IconLeaf } from '../components/icons';
 
+// Login por usuário (cargo): "Qualidade1" entra como qualidade1@sumare.com.br.
+// Quem digitar o e-mail completo também entra.
+export function emailDoUsuario(u: string): string {
+  const t = u.trim().toLowerCase();
+  return t.includes('@') ? t : `${t}@sumare.com.br`;
+}
+
 export function LoginPage() {
   const { session, signIn } = useAuth();
   const navigate = useNavigate();
@@ -18,10 +25,10 @@ export function LoginPage() {
     e.preventDefault();
     setErro(null);
     setLoading(true);
-    const { error } = await signIn(email.trim(), senha);
+    const { error } = await signIn(emailDoUsuario(email), senha);
     setLoading(false);
     if (error) {
-      setErro('E-mail ou senha inválidos.');
+      setErro('Usuário ou senha inválidos.');
       return;
     }
     navigate('/lotes', { replace: true });
@@ -40,11 +47,12 @@ export function LoginPage() {
 
         <Card className="p-6">
           <form onSubmit={onSubmit} className="space-y-4">
-            <Field label="E-mail">
+            <Field label="Usuário">
               <TextInput
-                type="email"
-                autoComplete="email"
-                placeholder="voce@sumare.com.br"
+                type="text"
+                autoComplete="username"
+                autoCapitalize="none"
+                placeholder="ex.: qualidade1"
                 value={email}
                 onChange={(e) => setEmail(e.target.value)}
                 required

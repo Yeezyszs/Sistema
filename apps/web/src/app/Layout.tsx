@@ -108,7 +108,8 @@ const GRUPOS: Grupo[] = [
 
 export function Layout() {
   const { session, signOut, podeAcessarModulo, perfis } = useAuth();
-  const email = session?.user.email ?? '';
+  // Mostra o usuário (cargo), não o e-mail interno: qualidade1@sumare.com.br → qualidade1.
+  const email = (session?.user.email ?? '').replace(/@sumare\.com\.br$/, '');
   const location = useLocation();
   const [aberto, setAberto] = useState<string | null>(null);
   // Barra expandida (ícone + nome) ou só ícones; a escolha fica guardada no

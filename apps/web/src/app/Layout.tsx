@@ -251,6 +251,10 @@ export function Layout() {
                   <p className="mt-0.5 truncate text-[11.5px] capitalize text-brand-700">{perfis.join(' · ')}</p>
                 )}
               </div>
+              <Link to="/seguranca-conta" onClick={() => setAberto(null)} className="block rounded-md px-2.5 py-2 text-[13.5px] text-slate-700 hover:bg-slate-100">Segurança da conta</Link>
+              {perfis.some((p) => ['gestao', 'qualidade', 'administrador'].includes(p)) && (
+                <Link to="/auditoria-sistema" onClick={() => setAberto(null)} className="block rounded-md px-2.5 py-2 text-[13.5px] text-slate-700 hover:bg-slate-100">Auditoria do sistema</Link>
+              )}
               <button
                 onClick={() => void signOut()}
                 className="flex w-full items-center gap-2.5 rounded-md px-2.5 py-2 text-[13.5px] text-slate-700 transition hover:bg-slate-100"
@@ -375,6 +379,10 @@ function BarraExpandida({ grupos, veePainel, pathname, email, perfis, onRecolher
       <div className="mt-2 border-t border-white/10 px-1 pt-3">
         <p className="truncate text-[12px] text-slate-200">{email}</p>
         {perfis.length > 0 && <p className="truncate text-[11px] capitalize text-emerald-300">{perfis.join(' · ')}</p>}
+        <Link to="/seguranca-conta" className={`${linha} mt-1 px-1.5 text-rail-icon hover:bg-rail-hover hover:text-slate-100`}>Segurança da conta</Link>
+        {perfis.some((p) => ['gestao', 'qualidade', 'administrador'].includes(p)) && (
+          <Link to="/auditoria-sistema" className={`${linha} px-1.5 text-rail-icon hover:bg-rail-hover hover:text-slate-100`}>Auditoria do sistema</Link>
+        )}
         <button type="button" onClick={onSair}
           className={`${linha} mt-1 px-1.5 text-rail-icon hover:bg-rail-hover hover:text-slate-100`}>
           <IconLogout width={16} height={16} />Sair

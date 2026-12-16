@@ -7,6 +7,7 @@ import { ToastProvider } from '../components/Toast';
 import type { Modulo } from '@sistema/domain';
 import { Layout } from './Layout';
 import { LoginPage } from './LoginPage';
+import { SegundaEtapa } from '../features/seguranca/SegundaEtapa';
 
 // Cada tela é baixada só quando é aberta: o primeiro acesso não precisa
 // carregar o sistema inteiro (antes era um arquivo único de 1,1 MB).
@@ -25,6 +26,8 @@ const AnaliseVendasPage = lazy(() => import('../features/comercial/AnaliseVendas
 const ResumoFaturamentoPage = lazy(() => import('../features/comercial/faturamento/ResumoFaturamentoPage').then((m) => ({ default: m.ResumoFaturamentoPage })));
 const RelacaoFaturamentoPage = lazy(() => import('../features/comercial/faturamento/RelacaoFaturamentoPage').then((m) => ({ default: m.RelacaoFaturamentoPage })));
 const ImportarUnicoPage = lazy(() => import('../features/comercial/faturamento/ImportarUnicoPage').then((m) => ({ default: m.ImportarUnicoPage })));
+const SegurancaContaPage = lazy(() => import('../features/seguranca/SegurancaContaPage').then((m) => ({ default: m.SegurancaContaPage })));
+const AuditoriaSistemaPage = lazy(() => import('../features/seguranca/AuditoriaSistemaPage').then((m) => ({ default: m.AuditoriaSistemaPage })));
 const DevolucoesPage = lazy(() => import('../features/comercial/DevolucoesPage').then((m) => ({ default: m.DevolucoesPage })));
 const LiberacaoOsPage = lazy(() => import('../features/qualidade/LiberacaoOsPage').then((m) => ({ default: m.LiberacaoOsPage })));
 const RastrearLotePage = lazy(() => import('../features/rastreio/RastrearLotePage').then((m) => ({ default: m.RastrearLotePage })));
@@ -58,7 +61,7 @@ const PalletsPage = lazy(() => import('../features/pallets/PalletsPage').then((m
 const RetidosPage = lazy(() => import('../features/retidos/RetidosPage').then((m) => ({ default: m.RetidosPage })));
 
 function Protected({ children }: { children: JSX.Element }) {
-  const { session, loading } = useAuth();
+  const { session, loading, precisaCodigo } = useAuth();
   if (loading)
     return (
       <FullScreen>
@@ -66,6 +69,7 @@ function Protected({ children }: { children: JSX.Element }) {
       </FullScreen>
     );
   if (!session) return <Navigate to="/login" replace />;
+  if (precisaCodigo) return <SegundaEtapa />;
   return children;
 }
 
@@ -200,6 +204,8 @@ export default function App() {
             <Route path="/resumo-faturamento" element={<ModuloGuard modulo="comercial"><ResumoFaturamentoPage /></ModuloGuard>} />
             <Route path="/relacao-faturamento" element={<ModuloGuard modulo="comercial"><RelacaoFaturamentoPage /></ModuloGuard>} />
             <Route path="/importar-unico" element={<ModuloGuard modulo="comercial"><ImportarUnicoPage /></ModuloGuard>} />
+            <Route path="/seguranca-conta" element={<SegurancaContaPage />} />
+            <Route path="/auditoria-sistema" element={<AuditoriaSistemaPage />} />
             <Route path="/devolucoes" element={<ModuloGuard modulo="comercial"><DevolucoesPage /></ModuloGuard>} />
             <Route path="/semana" element={<ModuloGuard modulo="suprimentos"><SemanaPage /></ModuloGuard>} />
             <Route path="/produtores" element={<ModuloGuard modulo="suprimentos"><ProdutoresPage /></ModuloGuard>} />

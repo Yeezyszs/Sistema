@@ -20,6 +20,29 @@ interface AuthState {
   podeAcessarModulo: (modulo: Modulo) => boolean;
   signIn: (email: string, password: string) => Promise<{ error: string | null }>;
   signOut: () => Promise<void>;
+  /** Login feito com senha, mas a conta tem verificação em duas etapas e o
+   *  código ainda não foi digitado nesta sessão. */
+  precisaCodigo: boolean;
+  confirmarCodigo: (codigo: string) => Promise<{ error: string | null }>;
+  /** Reavalia a exigência do código (depois de ativar/remover duas etapas). */
+  reavaliarNivel: () => Promise<void>;
+}
+
+export type EventoAcesso = 'login' | 'logout' | 'senha_alterada' | 'duas_etapas_ativada' | 'duas_etapas_removida';
+/** Histórico de acessos (core.acessos). Falhar aqui não impede o uso. */
+export async function registrarAcesso(evento: EventoAcesso, email?: string | null): Promise<void> {
+  try {
+    await supabase.schema('core').from('acessos').insert({ evento, email: email ?? null, navegador: navigator.userAgent.slice(0, 300) });
+  } catch { /* sem registro não bloqueia */ }
+}
+
+async function exigeCodigo(): Promise<boolean> {
+  try {
+    const { data } = await supabase.auth.mfa.getAuthenticatorAssuranceLevel();
+    return !!data && data.nextLevel === 'aal2' && data.currentLevel !== 'aal2';
+  } catch {
+    return false;
+  }
 }
 
 const AuthContext = createContext<AuthState | undefined>(undefined);
@@ -35,6 +58,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
   const [perfis, setPerfis] = useState<Perfil[]>([]);
   const [loading, setLoading] = useState(true);
   const [perfisProntos, setPerfisProntos] = useState(false);
+  const [precisaCodigo, setPrecisaCodigo] = useState(false);
 
   // De quem são os perfis já carregados. Serve para não buscar de novo quando o
   // evento de autenticação é só a renovação do token do mesmo usuário.
@@ -46,7 +70,9 @@ export function AuthProvider({ children }: { children: ReactNode }) {
     async function sincronizar(s: Session | null, inicial: boolean) {
       setSession(s);
 
+      if (s) setPrecisaCodigo(await exigeCodigo());
       if (!s) {
+        setPrecisaCodigo(false);
         usuarioCarregado.current = null;
         setPerfis([]);
         setPerfisProntos(false);
@@ -91,11 +117,27 @@ export function AuthProvider({ children }: { children: ReactNode }) {
 
   async function signIn(email: string, password: string) {
     const { error } = await supabase.auth.signInWithPassword({ email, password });
+    if (!error) void registrarAcesso('login', email);
     return { error: error ? error.message : null };
   }
 
   async function signOut() {
+    await registrarAcesso('logout', session?.user.email);
     await supabase.auth.signOut();
+  }
+
+  async function confirmarCodigo(codigo: string) {
+    const { data: f } = await supabase.auth.mfa.listFactors();
+    const fator = f?.totp.find((x) => x.status === 'verified');
+    if (!fator) return { error: 'Nenhum aplicativo autenticador ativo nesta conta.' };
+    const { error } = await supabase.auth.mfa.challengeAndVerify({ factorId: fator.id, code: codigo.trim() });
+    if (error) return { error: 'Código inválido ou vencido. Confira o código no aplicativo e tente de novo.' };
+    setPrecisaCodigo(false);
+    return { error: null };
+  }
+
+  async function reavaliarNivel() {
+    setPrecisaCodigo(await exigeCodigo());
   }
 
   function podeAcessarModulo(modulo: Modulo): boolean {
@@ -103,7 +145,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
   }
 
   return (
-    <AuthContext.Provider value={{ session, loading, perfisProntos, perfis, podeAcessarModulo, signIn, signOut }}>
+    <AuthContext.Provider value={{ session, loading, perfisProntos, perfis, podeAcessarModulo, signIn, signOut, precisaCodigo, confirmarCodigo, reavaliarNivel }}>
       {children}
     </AuthContext.Provider>
   );

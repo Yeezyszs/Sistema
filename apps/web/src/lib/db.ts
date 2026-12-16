@@ -201,6 +201,25 @@ const core = () => supabase.schema('core');
 const qualidade = () => supabase.schema('qualidade');
 const manutencao = () => supabase.schema('manutencao');
 
+
+// Envio de anexo com "impressão digital": o SHA-256 do arquivo fica gravado
+// (core.arquivos_registro, só inclusão) para provar depois que o arquivo
+// guardado é o mesmo que foi enviado — nada trocado nem adulterado.
+export async function sha256Hex(dados: ArrayBuffer): Promise<string> {
+  const h = await crypto.subtle.digest('SHA-256', dados);
+  return [...new Uint8Array(h)].map((b) => b.toString(16).padStart(2, '0')).join('');
+}
+async function uploadRegistrado(bucket: string, path: string, arquivo: File): Promise<{ error: { message: string } | null }> {
+  const blob = await conteudoDoArquivo(arquivo);
+  const up = await supabase.storage.from(bucket).upload(path, blob, { upsert: false, contentType: arquivo.type || undefined });
+  if (up.error) return up;
+  const reg = await core().from('arquivos_registro').insert({
+    bucket, path, nome_original: arquivo.name, tamanho: blob.size, sha256: await sha256Hex(await blob.arrayBuffer()),
+  });
+  if (reg.error) { await supabase.storage.from(bucket).remove([path]); return { error: reg.error }; }
+  return { error: null };
+}
+
 function unwrap<T>(res: { data: T | null; error: { message: string } | null }): T {
   if (res.error) throw new Error(res.error.message);
   return (res.data ?? []) as T;
@@ -905,9 +924,7 @@ export async function listAnexosDosLaudos(laudoIds: string[]): Promise<LaudoAnex
 
 export async function anexarMicroNoLaudo(laudoId: string, arquivo: File): Promise<void> {
   const caminho = `laudos-micro/${laudoId}/${Date.now()}-${nomeArquivoSeguro(arquivo.name)}`;
-  const up = await supabase.storage
-    .from('fornecedores')
-    .upload(caminho, await conteudoDoArquivo(arquivo), { upsert: false, contentType: arquivo.type || undefined });
+  const up = await uploadRegistrado('fornecedores', caminho, arquivo);
   if (up.error) throw new Error(up.error.message);
   const res = await qualidade().from('laudo_anexos').insert({ laudo_id: laudoId, caminho, nome: arquivo.name });
   if (res.error) throw new Error(res.error.message);
@@ -1401,9 +1418,7 @@ export async function criarHomologacao(payload: NovaHomologacao): Promise<void> 
 // Questionário assinado (foto ou PDF) — mesmo bucket privado dos laudos.
 export async function enviarQuestionarioAssinado(fornecedorId: string, arquivo: File): Promise<string> {
   const path = `homologacao/${fornecedorId}/${Date.now()}-${nomeArquivoSeguro(arquivo.name)}`;
-  const up = await supabase.storage
-    .from('fornecedores')
-    .upload(path, await conteudoDoArquivo(arquivo), { upsert: false, contentType: arquivo.type || undefined });
+  const up = await uploadRegistrado('fornecedores', path, arquivo);
   if (up.error) throw new Error(up.error.message);
   return path;
 }
@@ -1434,9 +1449,7 @@ export async function enviarDocumentoFornecedor(
   arquivo: File,
 ): Promise<DocumentoFornecedor> {
   const path = `${meta.fornecedor_id}/${Date.now()}-${nomeArquivoSeguro(arquivo.name)}`;
-  const up = await supabase.storage
-    .from('fornecedores')
-    .upload(path, await conteudoDoArquivo(arquivo), { upsert: false, contentType: arquivo.type || undefined });
+  const up = await uploadRegistrado('fornecedores', path, arquivo);
   if (up.error) throw new Error(up.error.message);
 
   const res = await qualidade()
@@ -2081,9 +2094,7 @@ export async function listAnexosDaOs(osId: string): Promise<OsAnexo[]> {
  */
 export async function anexarNaOs(osId: string, etapa: EtapaAnexoOs, arquivo: File): Promise<void> {
   const caminho = `${osId}/${etapa}/${Date.now()}-${nomeArquivoSeguro(arquivo.name)}`;
-  const up = await supabase.storage.from(BUCKET_OS).upload(caminho, await conteudoDoArquivo(arquivo), {
-    contentType: arquivo.type, upsert: false,
-  });
+  const up = await uploadRegistrado(BUCKET_OS, caminho, arquivo);
   if (up.error) throw new Error(`Falha ao enviar "${arquivo.name}": ${up.error.message}`);
   const res = await manutencao().from('os_anexos').insert({
     os_id: osId, etapa, caminho, nome: arquivo.name, mime: arquivo.type, tamanho: arquivo.size,
@@ -2590,8 +2601,7 @@ export async function excluirDocumentoEmpresa(id: string): Promise<void> {
 // apontando para um arquivo que existe.
 export async function anexarArquivoDocumentoEmpresa(doc: DocumentoEmpresa, arquivo: File): Promise<void> {
   const path = `${doc.id}/${Date.now()}-${nomeArquivoSeguro(arquivo.name)}`;
-  const up = await supabase.storage.from('documentos-empresa')
-    .upload(path, await conteudoDoArquivo(arquivo), { upsert: false, contentType: arquivo.type || undefined });
+  const up = await uploadRegistrado('documentos-empresa', path, arquivo);
   if (up.error) throw new Error(up.error.message);
   const res = await core().from('documentos_empresa')
     .update({ arquivo_path: path, arquivo_nome: arquivo.name }).eq('id', doc.id);
@@ -2689,8 +2699,7 @@ export async function importarFatNotas(
 // ── PDF do certificado de calibração (bucket privado 'calibracao') ──
 export async function anexarPdfCalibracao(c: { id: string; arquivo_path?: string | null }, arquivo: File): Promise<void> {
   const path = `${c.id}/${Date.now()}-${nomeArquivoSeguro(arquivo.name)}`;
-  const up = await supabase.storage.from('calibracao')
-    .upload(path, await conteudoDoArquivo(arquivo), { upsert: false, contentType: arquivo.type || undefined });
+  const up = await uploadRegistrado('calibracao', path, arquivo);
   if (up.error) throw new Error(up.error.message);
   const res = await qualidade().from('calibracoes').update({ arquivo_path: path, arquivo_nome: arquivo.name }).eq('id', c.id).select('id');
   if (res.error || !res.data?.length) {
@@ -2704,4 +2713,43 @@ export async function removerPdfCalibracao(c: { id: string; arquivo_path?: strin
   const res = await qualidade().from('calibracoes').update({ arquivo_path: null, arquivo_nome: null }).eq('id', c.id).select('id');
   if (res.error || !res.data?.length) throw new Error(res.error?.message ?? 'Sem permissão para excluir o PDF.');
   await supabase.storage.from('calibracao').remove([c.arquivo_path]);
+}
+
+// ── Segurança: trilha geral, acessos e integridade dos anexos ──
+export interface RegistroTrilha extends RegistroAuditoria { esquema: string; tabela: string; registro_id: string }
+export async function listTrilha(f: { de?: string; ate?: string; tabela?: string; acao?: string; usuario?: string }, pagina: number, porPagina = 100): Promise<{ linhas: RegistroTrilha[]; total: number }> {
+  let q = core().from('auditoria').select('id, em, esquema, tabela, registro_id, acao, usuario_nome, campos, antes, depois', { count: 'exact' });
+  if (f.de) q = q.gte('em', f.de);
+  if (f.ate) q = q.lte('em', `${f.ate}T23:59:59`);
+  if (f.tabela) q = q.eq('tabela', f.tabela);
+  if (f.acao) q = q.eq('acao', f.acao);
+  if (f.usuario) q = q.ilike('usuario_nome', `%${f.usuario}%`);
+  const res = await q.order('em', { ascending: false }).range(pagina * porPagina, pagina * porPagina + porPagina - 1);
+  if (res.error) throw new Error(res.error.message);
+  return { linhas: (res.data ?? []) as RegistroTrilha[], total: res.count ?? 0 };
+}
+export interface Acesso { em: string; email: string | null; evento: string; navegador: string | null }
+export async function listAcessos(limite = 500): Promise<Acesso[]> {
+  return unwrap<Acesso[]>(await core().from('acessos').select('em, email, evento, navegador').order('em', { ascending: false }).limit(limite));
+}
+export interface ArquivoRegistro { bucket: string; path: string; nome_original: string | null; tamanho: number | null; sha256: string; enviado_em: string; registrado_depois: boolean }
+export async function listArquivosRegistro(): Promise<ArquivoRegistro[]> {
+  const todas: ArquivoRegistro[] = [];
+  for (let de = 0; ; de += 1000) {
+    const p = unwrap<ArquivoRegistro[]>(await core().from('arquivos_registro').select('bucket, path, nome_original, tamanho, sha256, enviado_em, registrado_depois').order('enviado_em', { ascending: false }).range(de, de + 999));
+    todas.push(...p); if (p.length < 1000) return todas;
+  }
+}
+export async function listArquivosArmazenados(): Promise<{ bucket: string; path: string; criado_em: string; tamanho: number | null }[]> {
+  return unwrap(await core().rpc('arquivos_armazenados'));
+}
+/** Baixa o arquivo guardado e calcula o SHA-256 dele agora. */
+export async function hashDoArmazenado(bucket: string, path: string): Promise<string> {
+  const { data, error } = await supabase.storage.from(bucket).download(path);
+  if (error || !data) throw new Error(error?.message ?? 'não baixou');
+  return sha256Hex(await data.arrayBuffer());
+}
+export async function registrarArquivoAntigo(bucket: string, path: string, sha256: string, tamanho: number | null): Promise<void> {
+  const nome = path.split('/').pop()!.replace(/^\d{10,}-/, '');
+  unwrap(await core().from('arquivos_registro').insert({ bucket, path, sha256, tamanho, nome_original: nome, registrado_depois: true }));
 }

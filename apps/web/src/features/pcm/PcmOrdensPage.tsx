@@ -2,7 +2,7 @@ import { useState, type FormEvent } from 'react';
 import { Link } from 'react-router-dom';
 import {
   listOrdensPcm, listEquipamentosPcm, listColaboradoresPcm,
-  criarOrdemPcm, atualizarOrdemPcm, excluirOrdemPcm, salvarExecucoesDaOs, anexarVariosNaOs,
+  criarOrdemPcm, atualizarOrdemPcm, excluirOrdemPcm, meuUsuarioId, salvarExecucoesDaOs, anexarVariosNaOs,
 } from '../../lib/db';
 import { useAsync } from '../../lib/useAsync';
 import { useAuth } from '../../lib/auth';
@@ -27,6 +27,10 @@ export function PcmOrdensPage() {
   const [busca, setBusca] = useState('');
   const [filtroStatus, setFiltroStatus] = useState<'todas' | StatusOs>('Em Aberto');
   const { perfis } = useAuth();
+  // Só quem abriu a O.S. edita ou exclui (regra também no banco). O.S.
+  // antigas, sem autor, ficam com Gestão/Administrador.
+  const eu = useAsync(meuUsuarioId, []);
+  const ehDono = (o: OrdemPcm) => (o.created_by ? o.created_by === eu.data : perfis.some((p) => p === 'gestao' || p === 'administrador'));
   const { sucesso, erro } = useToast();
 
   const { data, loading, error } = useAsync(async () => {
@@ -169,13 +173,13 @@ export function PcmOrdensPage() {
                     <Link to={`/pcm-os/${o.id}/imprimir`} className="mr-3 inline-flex align-middle text-slate-400 hover:text-slate-700" title="Imprimir O.S.">
                       <IconDoc width={15} height={15} />
                     </Link>
-                    <button onClick={() => setEditando(o)} className="mr-3 text-xs font-medium text-slate-500 hover:text-brand-600">Editar</button>
+                    {ehDono(o) && <button onClick={() => setEditando(o)} className="mr-3 text-xs font-medium text-slate-500 hover:text-brand-600">Editar</button>}
                     {o.status === 'Em Aberto' && (
                       <button onClick={() => setConcluindo(o)} className="mr-3 text-xs font-medium text-brand-600 hover:text-brand-700">
                         {podeConcluirOs(o, perfis) ? 'Concluir' : 'Encerrar'}
                       </button>
                     )}
-                    <button onClick={() => void remover(o.id)} className="text-xs font-medium text-slate-400 hover:text-red-600">Excluir</button>
+                    {ehDono(o) && <button onClick={() => void remover(o.id)} className="text-xs font-medium text-slate-400 hover:text-red-600">Excluir</button>}
                   </td>
                 </tr>
               ))}
@@ -187,9 +191,9 @@ export function PcmOrdensPage() {
       {vendo && (
         <ModalVerOs os={vendo}
           onClose={() => setVendo(null)}
-          onEditar={() => { setEditando(vendo); setVendo(null); }}
+          onEditar={ehDono(vendo) ? () => { setEditando(vendo); setVendo(null); } : undefined}
           onConcluir={() => { setConcluindo(vendo); setVendo(null); }}
-          onExcluir={async () => { const alvo = vendo; setVendo(null); await remover(alvo.id); }}
+          onExcluir={ehDono(vendo) ? async () => { const alvo = vendo; setVendo(null); await remover(alvo.id); } : undefined}
           onMudou={rec}
         />
       )}

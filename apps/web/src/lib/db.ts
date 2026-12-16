@@ -2753,3 +2753,11 @@ export async function registrarArquivoAntigo(bucket: string, path: string, sha25
   const nome = path.split('/').pop()!.replace(/^\d{10,}-/, '');
   unwrap(await core().from('arquivos_registro').insert({ bucket, path, sha256, tamanho, nome_original: nome, registrado_depois: true }));
 }
+
+/** Id em core.usuarios de quem está logado (o mesmo gravado em created_by). */
+export async function meuUsuarioId(): Promise<string | null> {
+  const { data } = await supabase.auth.getUser();
+  if (!data.user) return null;
+  const res = await core().from('usuarios').select('id').eq('auth_user_id', data.user.id).maybeSingle();
+  return (res.data as { id: string } | null)?.id ?? null;
+}

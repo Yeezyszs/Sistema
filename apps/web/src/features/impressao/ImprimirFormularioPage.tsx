@@ -178,7 +178,7 @@ function ChecklistFerramentasFolha({ colab, ano, mes, ferramentas, estados }: {
             <tr>
               <td colSpan={2} className={`${b} p-1 text-center`} style={{ height: '13mm' }}><img src={logoBepi} alt="BEPI Mataruco" className="mx-auto h-[10mm]" /></td>
               <td colSpan={24} className={`${b} text-center text-[12px] font-bold`}>CHECK-LIST DO USO DE FERRAMENTAS</td>
-              <td colSpan={7} className={b} />
+              <td colSpan={7} className={`${b} text-center text-[12px]`}>FOR - POP 5 1.1</td>
             </tr>
             {([['NOME', colab.nome, 'MÊS', MESES_CK.map((m, i) => `${m}(${i + 1 === mes ? 'X' : ' '})`).join(' ')],
               ['MATRÍCULA', '', 'ANO', String(ano)], ['SETOR', colab.setor ?? '', 'UNIDADE', ''], ['RESPONSÁVEL', '', 'TURNO', '']] as const).map(([r1, v1, r2, v2]) => (

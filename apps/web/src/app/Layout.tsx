@@ -67,6 +67,7 @@ const ITENS_QUALIDADE: SubItem[] = [
   { to: '/rastrear', icon: <IconSearch width={16} height={16} />, label: 'Rastrear lote', modulo: 'qualidade' },
   { to: '/acompanhamento', icon: <IconFlask width={16} height={16} />, label: 'Acomp. de Processo', modulo: 'acompanhamento' },
   { to: '/pcc-fisico', icon: <IconBox width={16} height={16} />, label: 'Monitoramento de PCC', modulo: 'pcc_fisico' },
+  { to: '/peso-padrao', icon: <IconBox width={16} height={16} />, label: 'Peso padrão (balanças)', modulo: 'pcc_fisico' },
   { to: '/especificacoes', icon: <IconFlask width={16} height={16} />, label: 'Especificações', modulo: 'especificacoes' },
   { to: '/calibracao', icon: <IconClock width={16} height={16} />, label: 'Calibração', modulo: 'calibracao' },
   { to: '/liberacao-os', icon: <IconCheck width={16} height={16} />, label: 'Liberação pós-manutenção', modulo: 'qualidade' },

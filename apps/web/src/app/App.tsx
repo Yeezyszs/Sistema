@@ -28,6 +28,7 @@ const RelacaoFaturamentoPage = lazy(() => import('../features/comercial/faturame
 const ImportarUnicoPage = lazy(() => import('../features/comercial/faturamento/ImportarUnicoPage').then((m) => ({ default: m.ImportarUnicoPage })));
 const SegurancaContaPage = lazy(() => import('../features/seguranca/SegurancaContaPage').then((m) => ({ default: m.SegurancaContaPage })));
 const AuditoriaSistemaPage = lazy(() => import('../features/seguranca/AuditoriaSistemaPage').then((m) => ({ default: m.AuditoriaSistemaPage })));
+const PesoPadraoPage = lazy(() => import('../features/qualidade/PesoPadraoPage').then((m) => ({ default: m.PesoPadraoPage })));
 const DevolucoesPage = lazy(() => import('../features/comercial/DevolucoesPage').then((m) => ({ default: m.DevolucoesPage })));
 const LiberacaoOsPage = lazy(() => import('../features/qualidade/LiberacaoOsPage').then((m) => ({ default: m.LiberacaoOsPage })));
 const RastrearLotePage = lazy(() => import('../features/rastreio/RastrearLotePage').then((m) => ({ default: m.RastrearLotePage })));
@@ -187,6 +188,7 @@ export default function App() {
             <Route path="/rastrear" element={<ModuloGuard modulo="qualidade"><RastrearLotePage /></ModuloGuard>} />
             <Route path="/liberacao-os" element={<ModuloGuard modulo="qualidade"><LiberacaoOsPage /></ModuloGuard>} />
             <Route path="/especificacoes" element={<ModuloGuard modulo="especificacoes"><EspecificacoesPage /></ModuloGuard>} />
+            <Route path="/peso-padrao" element={<ModuloGuard modulo="pcc_fisico"><PesoPadraoPage /></ModuloGuard>} />
             <Route path="/pcc-fisico" element={<ModuloGuard modulo="pcc_fisico"><PccFisicoPage /></ModuloGuard>} />
             <Route path="/documentos-empresa" element={<ModuloGuard modulo="documentos_empresa"><DocumentosEmpresaPage /></ModuloGuard>} />
             <Route path="/calibracao" element={<ModuloGuard modulo="calibracao"><CalibracaoPage /></ModuloGuard>} />

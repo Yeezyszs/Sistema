@@ -2761,3 +2761,16 @@ export async function meuUsuarioId(): Promise<string | null> {
   const res = await core().from('usuarios').select('id').eq('auth_user_id', data.user.id).maybeSingle();
   return (res.data as { id: string } | null)?.id ?? null;
 }
+
+// ── FOR-POP 5 1.9 — monitoramento do peso padrão das balanças ──
+export interface VerificacaoPesoPadrao {
+  id: string; instrumento_id: string; data: string; hora: string;
+  peso_padrao: number; peso_verificado: number; responsavel: string; observacao: string | null; created_at: string;
+}
+export async function listVerificacoesPesoPadrao(): Promise<VerificacaoPesoPadrao[]> {
+  const r = unwrap<VerificacaoPesoPadrao[]>(await qualidade().from('peso_padrao_verificacoes').select('*').order('data', { ascending: false }).order('hora', { ascending: false }).limit(1000));
+  return r.map((v) => ({ ...v, peso_padrao: Number(v.peso_padrao), peso_verificado: Number(v.peso_verificado) }));
+}
+export async function criarVerificacaoPesoPadrao(v: Omit<VerificacaoPesoPadrao, 'id' | 'created_at'>): Promise<void> {
+  unwrap(await qualidade().from('peso_padrao_verificacoes').insert(v));
+}
